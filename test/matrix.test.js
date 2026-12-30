@@ -66,6 +66,53 @@ describe('constructor', () => {
   });
 });
 
+describe('static constructors', () => {
+  test('zeros', () => {
+    assertMatrix(Matrix.zeros(2, 3), [[0, 0, 0], [0, 0, 0]]);
+    assertMatrix(Matrix.zeros(2), [[0, 0], [0, 0]]);
+  });
+
+  test('ones', () => {
+    assertMatrix(Matrix.ones(2, 3), [[1, 1, 1], [1, 1, 1]]);
+    assertMatrix(Matrix.ones(2), [[1, 1], [1, 1]]);
+  });
+
+  test('identity, square', () => {
+    assertMatrix(Matrix.identity(3), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+    assertMatrix(Matrix.identity(2, 2), [[1, 0], [0, 1]]);
+    assertMatrix(Matrix.identity(1), [[1]]);
+  });
+
+  test('identity, more columns than rows', () => {
+    assertMatrix(Matrix.identity(2, 3), [[1, 0, 0], [0, 1, 0]]);
+  });
+
+  test('identity, more rows than columns', () => {
+    assertMatrix(Matrix.identity(3, 2), [[1, 0], [0, 1], [0, 0]]);
+  });
+
+  test('multiplying by the identity leaves a matrix unchanged', () => {
+    const a = new Matrix([[1, 2, 3], [4, 5, 6]]);
+    assertMatrix(Matrix.identity(2).mul(a), [[1, 2, 3], [4, 5, 6]]);
+    assertMatrix(a.mul(Matrix.identity(3)), [[1, 2, 3], [4, 5, 6]]);
+  });
+
+  for (const name of ['zeros', 'ones', 'identity']) {
+    test(`${name} rejects dimensions that are not greater than zero`, () => {
+      for (const args of [[0], [-1], [0, 2], [2, 0], [-1, 2], [2, -1]]) {
+        assert.throws(() => Matrix[name](...args), RangeError, `${name}(${args})`);
+      }
+    });
+
+    test(`${name} rejects non-numeric dimensions`, () => {
+      assert.throws(() => Matrix[name]('x'), TypeError);
+      assert.throws(() => Matrix[name](2, 'x'), TypeError);
+      assert.throws(() => Matrix[name](), TypeError);
+      assert.throws(() => Matrix[name]([5, 6]), TypeError);
+    });
+  }
+});
+
 describe('at and set', () => {
   for (const [row, col] of [[-1, 0], [0, -1], [2, 0], [0, 3]]) {
     test(`reject out-of-range index [${row}, ${col}]`, () => {

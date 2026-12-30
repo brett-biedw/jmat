@@ -80,6 +80,67 @@ export class Matrix {
     }
 
    /**
+     * Creates a zero matrix.
+     * @param {number} r - The number of rows in a new matrix.
+     * @param {number} [c] - The number of columns in the new matrix.  If not specified, a square matrix with r columns.
+     * @returns {Matrix} Matrix with the specified number of rows and columns with all values set to zero.
+     * @throws {TypeError} - Throws a type error if the row and columns are not numbers.
+     * @throws {RangeError} - Throws a range error if the row and column lengths are not greater than zero.
+     */    
+    static zeros(r, c = r) {     
+        if (typeof r !== "number" || typeof c !== "number") {
+            throw new TypeError(`Matrix.zeros: Number of rows (${r}) and columns (${c}) must be numbers.`);
+        } 
+        if (r <= 0 || c <= 0) {
+            throw new RangeError(`Matrix.zeros: The number of rows (${r}) and columns (${c}) must be greater than zero.`);
+        }        
+        return new Matrix(r, c, 0);
+    }
+
+   /**
+     * Creates a ones matrix.
+     * @param {number} r - The number of rows in a new matrix.
+     * @param {number} [c] - The number of columns in the new matrix.  If not specified, a square matrix with r columns.
+     * @returns {Matrix} Matrix with the specified number of rows and columns with all values set to one.
+     * @throws {TypeError} - Throws a type error if the row and columns are not numbers.
+     * @throws {RangeError} - Throws a range error if the row and column lengths are not greater than zero.
+     */    
+    static ones(r, c = r) { 
+        if (typeof r !== "number" || typeof c !== "number") {
+            throw new TypeError(`Matrix.ones: Number of rows (${r}) and columns (${c}) must be numbers.`);
+        } 
+        if (r <= 0 || c <= 0) {
+            throw new RangeError(`Matrix.ones: The number of rows (${r}) and columns (${c}) must be greater than zero.`);
+        }        
+        return new Matrix(r, c, 1);
+    }
+
+
+   /**
+     * Creates an identity matrix.
+     * @param {number} r - The number of rows in a new matrix.
+     * @param {number} [c] - The number of columns in the new matrix.  If not specified, a square matrix with r columns.
+     * @returns {Matrix} Matrix with the specified number of rows and columns with ones on the diagonal and all other values set to zer0.
+     * @throws {TypeError} - Throws a type error if the row and columns are not numbers.
+     * @throws {RangeError} - Throws a range error if the row and column lengths are not greater than zero.
+     */    
+    static identity(r, c = r) { 
+        if (typeof r !== "number" || typeof c !== "number") {
+            throw new TypeError(`Matrix.identity: Number of rows (${r}) and columns (${c}) must be numbers.`);
+        } 
+        if (r <= 0 || c <= 0) {
+            throw new RangeError(`Matrix.identity: The number of rows (${r}) and columns (${c}) must be greater than zero.`);
+        }        
+        const m = new Matrix(r, c, 0);
+        for (let i = 0; i < (r >= c ? c : r); i++) {
+            m.set(i, i, 1);
+
+        }
+        return m;
+    }    
+
+
+   /**
      * Get the number of rows in the matrix.
      * @returns {number} The number of rows.
      */    
