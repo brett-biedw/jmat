@@ -13,6 +13,22 @@ function assertMatrix(actual, expected) {
   }
 }
 
+/** Check two numbers are equal, allowing for floating point rounding. */
+function assertClose(actual, expected, message = 'value', tolerance = 1e-10) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, found ${actual}`);
+}
+
+/** As assertMatrix, but allowing for floating point rounding. */
+function assertMatrixClose(actual, expected) {
+  assert.equal(actual.rows, expected.length, 'row count');
+  assert.equal(actual.cols, expected[0].length, 'column count');
+  for (let i = 0; i < actual.rows; i++) {
+    for (let j = 0; j < actual.cols; j++) {
+      assertClose(actual.at(i, j), expected[i][j], `element [${i}, ${j}]`);
+    }
+  }
+}
+
 describe('constructor', () => {
   test('from a 2D array', () => {
     assertMatrix(new Matrix([[1, 2, 3], [4, 5, 6]]), [[1, 2, 3], [4, 5, 6]]);
@@ -198,4 +214,113 @@ describe('arithmetic', () => {
       assert.throws(() => a[op]('x'), /Found string/);
     });
   }
+});
+
+describe('division', () => {
+  const a = new Matrix([[2, 1, 1], [1, 3, 2], [1, 0, 0]]);
+  const singular = new Matrix([[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
+
+  test('solve a system of equations', () => {
+    // 2x + y = 5 and x + 3y = 10
+    assertMatrixClose(new Matrix([[2, 1], [1, 3]]).solve(new Matrix([5, 10])), [[1], [3]]);
+  });
+
+  test('solve with several right hand sides', () => {
+    const b = new Matrix([[1, 2], [3, 4], [5, 6]]);
+    const x = a.solve(b);
+    assert.equal(x.cols, 2);
+    assertMatrixClose(a.mul(x), [[1, 2], [3, 4], [5, 6]]);
+  });
+
+  test('solve swaps rows when a pivot is zero', () => {
+    assertMatrixClose(new Matrix([[0, 1], [1, 0]]).solve(new Matrix([2, 3])), [[3], [2]]);
+    // needs a three-way row permutation
+    assertMatrixClose(
+      new Matrix([[0, 1, 0], [0, 0, 1], [1, 0, 0]]).solve(new Matrix([1, 2, 3])), [[3], [1], [2]]);
+  });
+
+  test('solve stays accurate when a pivot is tiny', () => {
+    assertMatrixClose(new Matrix([[1e-20, 1], [1, 1]]).solve(new Matrix([1, 2])), [[1], [1]]);
+  });
+
+  test('solve accepts matrices with very small values', () => {
+    assertMatrixClose(new Matrix([[2e-20, 0], [0, 4e-20]]).solve(new Matrix([2e-20, 4e-20])), [[1], [1]]);
+  });
+
+  test('div by a matrix', () => {
+    const x = new Matrix([[19, 22], [43, 50]]).div(new Matrix([[5, 6], [7, 8]]));
+    assertMatrixClose(x, [[1, 2], [3, 4]]);
+  });
+
+  test('div of a non-square matrix by a square matrix', () => {
+    const x = new Matrix([[1, 2, 3], [4, 5, 6]]).div(a);
+    assertMatrixClose(x.mul(a), [[1, 2, 3], [4, 5, 6]]);
+  });
+
+  test('div by a scalar', () => {
+    assertMatrix(new Matrix([[2, 4], [6, 8]]).div(2), [[1, 2], [3, 4]]);
+  });
+
+  test('inv', () => {
+    assertMatrixClose(new Matrix([[4, 7], [2, 6]]).inv(), [[0.6, -0.7], [-0.2, 0.4]]);
+    assertMatrixClose(a.mul(a.inv()), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+    assertMatrixClose(a.inv().mul(a), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+  });
+
+  test('det', () => {
+    assertClose(new Matrix([[5]]).det(), 5);
+    assertClose(new Matrix([[1, 2], [3, 4]]).det(), -2);
+    assertClose(new Matrix([[0, 1], [1, 0]]).det(), -1);
+    assertClose(a.det(), -1);
+    assertClose(Matrix.identity(4).det(), 1);
+    assertClose(singular.det(), 0);
+    assert.equal(new Matrix([[1, 2], [2, 4]]).det(), 0);
+  });
+
+  test('singular matrices are rejected', () => {
+    for (const s of [singular, Matrix.zeros(3), Matrix.ones(3)]) {
+      assert.throws(() => s.solve(new Matrix([1, 2, 3])), /Matrix\.solve: .*singular/);
+      assert.throws(() => a.div(s), /Matrix\.div: .*singular/);
+      assert.throws(() => s.inv(), /Matrix\.inv: .*singular/);
+    }
+  });
+
+  test('div rejects zero', () => {
+    assert.throws(() => a.div(0), RangeError);
+    assert.throws(() => a.div(-0), RangeError);
+  });
+
+  test('non-square matrices are rejected', () => {
+    const m = new Matrix(2, 3, 1);
+    const square = { name: 'RangeError', message: /must be square/ };
+    assert.throws(() => m.solve(new Matrix([1, 2])), square);
+    assert.throws(() => m.div(m), square);
+    assert.throws(() => m.inv(), square);
+    assert.throws(() => m.det(), square);
+  });
+
+  test('mismatched dimensions are rejected', () => {
+    const mismatch = { name: 'RangeError', message: /dimensions do not match/ };
+    assert.throws(() => a.solve(new Matrix([1, 2])), mismatch);
+    assert.throws(() => new Matrix(3, 2).div(a), mismatch);
+  });
+
+  test('unsupported types are rejected', () => {
+    assert.throws(() => a.solve(2), TypeError);
+    assert.throws(() => a.solve([1, 2, 3]), TypeError);
+    assert.throws(() => a.div('x'), TypeError);
+    assert.throws(() => a.div(), TypeError);
+  });
+
+  test('operands are left unchanged', () => {
+    const m = new Matrix([[0, 1], [2, 3]]);
+    const b = new Matrix([[5, 6], [7, 8]]);
+    m.solve(b);
+    b.div(m);
+    m.div(2);
+    m.inv();
+    m.det();
+    assertMatrix(m, [[0, 1], [2, 3]]);
+    assertMatrix(b, [[5, 6], [7, 8]]);
+  });
 });

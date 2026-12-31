@@ -9,6 +9,9 @@ export class Matrix {
     #cols = 1;
     #data 
 
+
+    /* *** Matrix Construction *** */
+
     /**
      * Create a Matrix.
      * Can create a new matrix either from:
@@ -120,7 +123,7 @@ export class Matrix {
      * Creates an identity matrix.
      * @param {number} r - The number of rows in a new matrix.
      * @param {number} [c] - The number of columns in the new matrix.  If not specified, a square matrix with r columns.
-     * @returns {Matrix} Matrix with the specified number of rows and columns with ones on the diagonal and all other values set to zer0.
+     * @returns {Matrix} Matrix with the specified number of rows and columns with ones on the diagonal and all other values set to zero.
      * @throws {TypeError} - Throws a type error if the row and columns are not numbers.
      * @throws {RangeError} - Throws a range error if the row and column lengths are not greater than zero.
      */    
@@ -140,6 +143,8 @@ export class Matrix {
     }    
 
 
+    /* *** Matrix properties *** */
+
    /**
      * Get the number of rows in the matrix.
      * @returns {number} The number of rows.
@@ -151,6 +156,16 @@ export class Matrix {
      * @returns {number} The number of columns.
      */    
     get cols() { return this.#cols; }
+
+
+   /**
+     * Get the size of the matrix as an array.
+     * @returns {[number, number]} with the first element being the number of rows and the second the number of columns.
+     */
+    get size() {
+        return [this.rows, this.cols];
+    } 
+
 
     
    /**
@@ -225,6 +240,10 @@ export class Matrix {
         } //end for
         return m;
     } //end T()
+
+
+
+    /* *** Matrix addition, subtract and multiplication *** */
 
 
 
@@ -377,7 +396,182 @@ export class Matrix {
             return m;
         } //end if
     } //end times()      
-        
+
+
+    /* *** Matrix solving and division *** */
+
+    /**
+     * LU decomposition with partial pivoting.  Finds P * A = L * U, where A is this (square) matrix.
+     * L (ones on the diagonal, not stored) and U are packed together into a single array.
+     * @returns {{lu: number[][], perm: number[], sign: number, singular: boolean}} lu is the packed decomposition, perm[i] is the row of A
+     *     that was moved to row i, sign is -1 for an odd number of row swaps (otherwise 1) and singular is true if a pivot is effectively zero.
+     */
+    #lu() {
+        const n = this.#rows;
+        /** @type {number[][]} */
+        const lu = this.#data.map(row => [...row]); //copy, as the decomposition is done in place
+        const perm = lu.map((_, i) => i);
+        let sign = 1;
+        let singular = false;
+
+        // Rounding means pivots are rarely exactly zero, so compare to a tolerance scaled to the matrix.
+        let largest = 0;
+        for (const row of lu) {
+            for (const value of row) {
+                largest = Math.max(largest, Math.abs(value));
+            }
+        } //end for
+        const tolerance = n * Number.EPSILON * largest;
+
+        for (let k = 0; k < n; k++) {
+            // Use the largest value in the column as the pivot
+            let p = k;
+            for (let i = k + 1; i < n; i++) {
+                if (Math.abs(lu[i][k]) > Math.abs(lu[p][k])) {
+                    p = i;
+                }
+            }
+            if (p !== k) {
+                [lu[k], lu[p]] = [lu[p], lu[k]];
+                [perm[k], perm[p]] = [perm[p], perm[k]];
+                sign = -sign;
+            }
+            if (Math.abs(lu[k][k]) <= tolerance) {
+                singular = true;
+            }
+            if (lu[k][k] === 0) {
+                continue; //the rest of the column is also zero, so there is nothing to eliminate
+            }
+            // Eliminate the column below the pivot
+            for (let i = k + 1; i < n; i++) {
+                lu[i][k] /= lu[k][k];
+                for (let j = k + 1; j < n; j++) {
+                    lu[i][j] -= lu[i][k] * lu[k][j];
+                }
+            }
+        } //end for
+        return { lu, perm, sign, singular };
+    } //end #lu()
+
+    /**
+     * Solves this * X = b.  The caller must check the dimensions first.
+     * @param {Matrix} b - matrix with the same number of rows as this (square) matrix.
+     * @param {string} caller - name of the calling method, for the error message.
+     * @returns {Matrix} returns new Matrix X.
+     * @throws {Error} - Throws an error if this matrix is singular.
+     */
+    #solve(b, caller) {
+        const { lu, perm, singular } = this.#lu();
+        if (singular) {
+            throw new Error(`Matrix.${caller}: Matrix is singular, or too close to singular to solve accurately.`);
+        }
+        const n = this.#rows;
+        const x = new Matrix(n, b.cols);
+        for (let j = 0; j < b.cols; j++) {
+            // Forward substitution: L * Y = P * b
+            for (let i = 0; i < n; i++) {
+                let sum = b.#data[perm[i]][j];
+                for (let k = 0; k < i; k++) {
+                    sum -= lu[i][k] * x.#data[k][j];
+                }
+                x.#data[i][j] = sum;
+            }
+            // Back substitution: U * X = Y
+            for (let i = n - 1; i >= 0; i--) {
+                let sum = x.#data[i][j];
+                for (let k = i + 1; k < n; k++) {
+                    sum -= lu[i][k] * x.#data[k][j];
+                }
+                x.#data[i][j] = sum / lu[i][i];
+            }
+        } //end for
+        return x;
+    } //end #solve()
+
+    /**
+     * Solves the system of linear equations this * X = matrix.  Also known as left division.  This matrix must be square.
+     * @param {Matrix} matrix - right hand side, with the same number of rows as this matrix.  Each column is solved separately.
+     * @returns {Matrix} returns new Matrix X, where this matrix multiplied by X equals the matrix parameter.
+     * @throws {TypeError} - Throws a type error if parameter is not a matrix.
+     * @throws {RangeError} - Throws a range error if this matrix is not square or the number of rows are not equal.
+     * @throws {Error} - Throws an error if this matrix is singular.
+     */
+    solve(matrix) {
+        if (!(matrix instanceof Matrix)) {
+            throw new TypeError(`Matrix.solve: Unsupported type.  Expected Matrix.  Found ${typeof matrix}.`);
+        }
+        if (this.#rows !== this.#cols) {
+            throw new RangeError(`Matrix.solve: Matrix must be square.  Found [${this.#rows}, ${this.#cols}].`);
+        }
+        if (this.#rows !== matrix.rows) {
+            throw new RangeError(`Matrix.solve: Row dimensions do not match.  Cannot solve Matrix [${this.#rows}, ${this.#cols}] for Matrix [${matrix.rows}, ${matrix.cols}].`);
+        }
+        return this.#solve(matrix, "solve");
+    } //end solve()
+
+    /**
+     * Matrix division.  Also known as right division.  Equivalent to multiplying this matrix by the inverse of the matrix parameter.
+     * @param {Matrix|number} matrix - square matrix with the same number of columns as this.  Alternatively, pass a number to divide each element of this matrix by a scalar value.
+     * @returns {Matrix} returns new Matrix X, where X multiplied by the matrix parameter equals this matrix.
+     * @throws {TypeError} - Throws a type error if parameter is not a matrix or scalar value.
+     * @throws {RangeError} - Throws a range error if dividing by zero, the matrix parameter is not square or the number of columns are not equal.
+     * @throws {Error} - Throws an error if the matrix parameter is singular.
+     */
+    div(matrix) {
+        if (typeof matrix === "number") {
+            /* Scalar division */
+            if (matrix === 0) {
+                throw new RangeError("Matrix.div: Cannot divide by zero.");
+            }
+            const m = new Matrix(this);
+            for (let i = 0; i < this.#rows; i++) {
+                for (let j = 0; j < this.#cols; j++) {
+                    m.#data[i][j] /= matrix;
+                }
+            } //end for
+            return m;
+        }
+        if (!(matrix instanceof Matrix)) {
+            throw new TypeError(`Matrix.div: Unsupported type.  Expected Matrix or number.  Found ${typeof matrix}.`);
+        }
+        if (matrix.rows !== matrix.cols) {
+            throw new RangeError(`Matrix.div: Divisor must be square.  Found [${matrix.rows}, ${matrix.cols}].`);
+        }
+        if (this.#cols !== matrix.cols) {
+            throw new RangeError(`Matrix.div: Column dimensions do not match.  Cannot divide Matrix [${this.#rows}, ${this.#cols}] by Matrix [${matrix.rows}, ${matrix.cols}].`);
+        }
+        // X * B = A is the same as B.T * X.T = A.T
+        return matrix.T.#solve(this.T, "div").T;
+    } //end div()
+
+    /**
+     * Matrix inverse.  To solve equations use solve() or div() instead, which are faster and more accurate than multiplying by the inverse.
+     * @returns {Matrix} returns new Matrix, which gives the identity matrix when multiplied by this matrix.
+     * @throws {RangeError} - Throws a range error if this matrix is not square.
+     * @throws {Error} - Throws an error if this matrix is singular.
+     */
+    inv() {
+        if (this.#rows !== this.#cols) {
+            throw new RangeError(`Matrix.inv: Matrix must be square.  Found [${this.#rows}, ${this.#cols}].`);
+        }
+        return this.#solve(Matrix.identity(this.#rows), "inv");
+    } //end inv()
+
+    /**
+     * Matrix determinant.
+     * @returns {number} returns the determinant.  Rounding can give a very small number instead of zero for a singular matrix.
+     * @throws {RangeError} - Throws a range error if this matrix is not square.
+     */
+    det() {
+        if (this.#rows !== this.#cols) {
+            throw new RangeError(`Matrix.det: Matrix must be square.  Found [${this.#rows}, ${this.#cols}].`);
+        }
+        const { lu, sign } = this.#lu();
+        let d = sign;
+        for (let i = 0; i < this.#rows; i++) {
+            d *= lu[i][i];
+        }
+        return d === 0 ? 0 : d; //avoids returning negative zero
+    } //end det()
 
 }
-
